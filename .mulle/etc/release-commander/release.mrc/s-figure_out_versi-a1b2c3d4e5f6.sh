@@ -1,31 +1,61 @@
 #!/bin/bash
 set -e
 
-: "${MULLE_CLANG_PROJECT_TAG:?must be set}"
+: "${MULLE_CLANG_SOURCE:?must be set}"
 : "${MULLE_CLANG_BRANCH:?must be set}"
-: "${MULLE_CLANG_PROJECT_DIR:?must be set}"
 : "${MULLE_MINGW_UPSTREAM_TAG:?must be set}"
 : "${MULLE_MINGW_UPSTREAM_URL:?must be set}"
 : "${MULLE_MINGW_UPSTREAM_LLVM_VERSION:?must be set}"
 
-DIR="${MULLE_CLANG_PROJECT_DIR}"
-TAG="${MULLE_CLANG_PROJECT_TAG}"
+BUNDLE="$(cd "$(dirname "$0")" && pwd)"
+SOURCE="${MULLE_CLANG_SOURCE}"
+BRANCH="${MULLE_CLANG_BRANCH}"
 
-cd "${DIR}"
+#
+# MULLE_CLANG_SOURCE is either a local git directory or a remote URL.
+# Local builds read straight from the checkout; remote builds fetch just
+# enough of the branch to read the version file.
+#
+TMP=""
+cleanup() { if [ -n "${TMP}" ]; then rm -rf "${TMP}"; fi; }
+trap cleanup EXIT
 
-if ! git rev-parse --verify --quiet "refs/tags/${TAG}" > /dev/null; then
-   echo "tag ${TAG} not found locally in ${DIR}" >&2
-   echo "fetch tags first: git -C $(printf '%q' "${DIR}") fetch --tags origin" >&2
+case "${SOURCE}" in
+*://*)
+   SOURCE_KIND="remote"
+   TMP="$(mktemp -d /tmp/mulle-clang-src.XXXXXX)"
+   if ! git clone --quiet --depth 1 --no-checkout --filter=blob:none \
+         --branch "${BRANCH}" "${SOURCE}" "${TMP}/src" 2> /dev/null; then
+      git clone --quiet --depth 1 --no-checkout \
+         --branch "${BRANCH}" "${SOURCE}" "${TMP}/src"
+   fi
+   SRC="${TMP}/src"
+   ;;
+*)
+   SOURCE_KIND="local"
+   SRC="${SOURCE}"
+   ;;
+esac
+
+if ! git -C "${SRC}" rev-parse --verify --quiet "${BRANCH}" > /dev/null; then
+   echo "branch ${BRANCH} not found in ${SOURCE}" >&2
    exit 1
 fi
+SOURCE_COMMIT="$(git -C "${SRC}" rev-parse "${BRANCH}^{commit}")"
 
-VERSION="$(git show "${TAG}:clang/bin/cmake-ninja.linux" \
+VERSION="$(git -C "${SRC}" show "${BRANCH}:clang/bin/cmake-ninja.linux" \
    | grep -o 'VERSION:-[0-9][0-9.]*' | head -1 | sed 's/VERSION:-//')"
-if [ "${VERSION}" != "${TAG}" ]; then
-   echo "compiler tag ${TAG} bakes VERSION=${VERSION} (expected ${TAG})" >&2
+if [ -z "${VERSION}" ]; then
+   echo "could not read VERSION from ${BRANCH} in ${SOURCE}" >&2
    exit 1
 fi
-echo "compiler version: ${VERSION}"
+if [ -n "${MULLE_CLANG_PROJECT_VERSION}" ] && \
+   [ "${MULLE_CLANG_PROJECT_VERSION}" != "${VERSION}" ]; then
+   echo "MULLE_CLANG_PROJECT_VERSION is ${MULLE_CLANG_PROJECT_VERSION}," \
+        "but ${BRANCH} bakes VERSION=${VERSION}" >&2
+   exit 1
+fi
+echo "compiler version: ${VERSION} (${BRANCH} @ ${SOURCE_COMMIT})"
 
 LLVM_VERSION="${VERSION%.*}"
 if [ "${LLVM_VERSION}" != "${MULLE_MINGW_UPSTREAM_LLVM_VERSION}" ]; then
@@ -36,8 +66,8 @@ fi
 echo "llvm version: ${LLVM_VERSION}"
 
 EXPECTED_BRANCH="mulle/${LLVM_VERSION}"
-if [ "${MULLE_CLANG_BRANCH}" != "${EXPECTED_BRANCH}" ]; then
-   echo "MULLE_CLANG_BRANCH is ${MULLE_CLANG_BRANCH}, expected ${EXPECTED_BRANCH}" >&2
+if [ "${BRANCH}" != "${EXPECTED_BRANCH}" ]; then
+   echo "MULLE_CLANG_BRANCH is ${BRANCH}, expected ${EXPECTED_BRANCH}" >&2
    exit 1
 fi
 
@@ -49,5 +79,8 @@ if [ -z "${UPSTREAM_COMMIT}" ]; then
 fi
 echo "upstream ${MULLE_MINGW_UPSTREAM_TAG}: ${UPSTREAM_COMMIT}"
 
-echo "OK: mulle-clang ${TAG} (${MULLE_CLANG_BRANCH}) on upstream" \
-     "${MULLE_MINGW_UPSTREAM_TAG} (LLVM ${LLVM_VERSION})"
+printf 'VERSION=%q\nSOURCE_COMMIT=%q\nSOURCE_KIND=%q\n' \
+   "${VERSION}" "${SOURCE_COMMIT}" "${SOURCE_KIND}" > "${BUNDLE}/.resolved.env"
+
+echo "OK: mulle-clang ${VERSION} (${BRANCH}) from ${SOURCE_KIND} source," \
+     "on upstream ${MULLE_MINGW_UPSTREAM_TAG} (LLVM ${LLVM_VERSION})"

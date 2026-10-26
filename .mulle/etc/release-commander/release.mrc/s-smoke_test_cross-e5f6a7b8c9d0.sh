@@ -1,12 +1,10 @@
 #!/bin/bash
 set -e
 
-: "${MULLE_CLANG_PROJECT_TAG:?must be set}"
 : "${MULLE_MINGW_PREFIX_BASE:?must be set}"
 : "${MULLE_MINGW_ARCHS:?must be set}"
 
-TAG="${MULLE_CLANG_PROJECT_TAG}"
-PREFIX="${MULLE_MINGW_PREFIX_BASE}/${TAG}.build"
+PREFIX="${MULLE_MINGW_PREFIX_BASE}/.build"
 
 if [ ! -f "${PREFIX}/.build-ok" ]; then
    echo "no successful build marker at ${PREFIX}/.build-ok" >&2

@@ -1,7 +1,6 @@
 #!/bin/bash
 set -e
 
-: "${MULLE_CLANG_PROJECT_TAG:?must be set}"
 : "${MULLE_CLANG_BRANCH:?must be set}"
 : "${MULLE_MINGW_REPO:?must be set}"
 : "${MULLE_MINGW_PREVIOUS_BRANCH:?must be set}"
@@ -11,7 +10,6 @@ set -e
 
 REPO="${MULLE_MINGW_REPO}"
 BRANCH="${MULLE_CLANG_BRANCH}"
-TAG="${MULLE_CLANG_PROJECT_TAG}"
 UPSTREAM_TAG="${MULLE_MINGW_UPSTREAM_TAG}"
 
 cd "${REPO}"
@@ -70,7 +68,7 @@ fi
 # build-llvm.sh must build OUR compiler, never stock LLVM.
 #
 sed -i 's|^: ${LLVM_REPOSITORY:=.*|: ${LLVM_REPOSITORY:=https://github.com/mulle-cc/mulle-clang-project.git}|' build-llvm.sh
-sed -i "s|^: \${LLVM_VERSION:=.*|: \${LLVM_VERSION:=${TAG}}|" build-llvm.sh
+sed -i "s|^: \${LLVM_VERSION:=.*|: \${LLVM_VERSION:=${BRANCH}}|" build-llvm.sh
 
 if ! grep -q '^: ${LLVM_BUILD_TYPE:=Release}$' build-llvm.sh; then
    sed -i "/^: \${LLVM_VERSION:=/a : \${LLVM_BUILD_TYPE:=Release}" build-llvm.sh
@@ -80,8 +78,8 @@ if ! grep -q '^: ${LLVM_REPOSITORY:=https://github.com/mulle-cc/mulle-clang-proj
    echo "LLVM_REPOSITORY is not the mulle repository" >&2
    exit 1
 fi
-if ! grep -q "^: \${LLVM_VERSION:=${TAG}}$" build-llvm.sh; then
-   echo "LLVM_VERSION is not ${TAG}" >&2
+if ! grep -q "^: \${LLVM_VERSION:=${BRANCH}}$" build-llvm.sh; then
+   echo "LLVM_VERSION is not ${BRANCH}" >&2
    exit 1
 fi
 if grep -q '^: ${LLVM_VERSION:=llvmorg-' build-llvm.sh; then
@@ -99,7 +97,7 @@ fi
 if [ -f .git/MERGE_HEAD ]; then
    git commit -m "Merge upstream llvm-mingw ${UPSTREAM_TAG} (LLVM ${MULLE_MINGW_UPSTREAM_LLVM_VERSION}) into ${BRANCH}"
 elif ! git diff --cached --quiet; then
-   git commit -m "new compiler version ${TAG}"
+   git commit -m "build mulle compiler branch ${BRANCH}"
 else
    echo "nothing to commit, ${BRANCH} is up to date"
 fi

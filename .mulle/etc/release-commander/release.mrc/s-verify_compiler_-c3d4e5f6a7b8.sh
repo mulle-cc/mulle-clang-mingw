@@ -1,33 +1,58 @@
 #!/bin/bash
 set -e
 
-: "${MULLE_CLANG_PROJECT_TAG:?must be set}"
-: "${MULLE_CLANG_PROJECT_DIR:?must be set}"
+: "${MULLE_CLANG_SOURCE:?must be set}"
+: "${MULLE_CLANG_BRANCH:?must be set}"
 
-DIR="${MULLE_CLANG_PROJECT_DIR}"
-TAG="${MULLE_CLANG_PROJECT_TAG}"
+BUNDLE="$(cd "$(dirname "$0")" && pwd)"
+SOURCE="${MULLE_CLANG_SOURCE}"
+BRANCH="${MULLE_CLANG_BRANCH}"
 
-cd "${DIR}"
-
-if ! git rev-parse --verify --quiet "refs/tags/${TAG}" > /dev/null; then
-   echo "tag ${TAG} not found locally in ${DIR}" >&2
-   exit 1
+if [ -f "${BUNDLE}/.resolved.env" ]; then
+   . "${BUNDLE}/.resolved.env"
 fi
 
-LOCAL="$(git rev-parse "refs/tags/${TAG}^{commit}")"
+case "${SOURCE}" in
+*://*)
+   REMOTE_COMMIT="$(git ls-remote --heads "${SOURCE}" "refs/heads/${BRANCH}" \
+      | awk '{print $1}' | head -1)"
+   if [ -z "${REMOTE_COMMIT}" ]; then
+      echo "branch ${BRANCH} not found in ${SOURCE}" >&2
+      exit 1
+   fi
+   if [ -n "${SOURCE_COMMIT}" ] && [ "${REMOTE_COMMIT}" != "${SOURCE_COMMIT}" ]; then
+      echo "branch ${BRANCH} moved: ${SOURCE_COMMIT} -> ${REMOTE_COMMIT}" >&2
+      echo "re-run the version resolution task" >&2
+      exit 1
+   fi
+   echo "OK: ${BRANCH} -> ${REMOTE_COMMIT} on ${SOURCE}"
+   ;;
+*)
+   if [ ! -d "${SOURCE}" ]; then
+      echo "local source ${SOURCE} does not exist" >&2
+      exit 1
+   fi
+   LOCAL="$(git -C "${SOURCE}" rev-parse "refs/heads/${BRANCH}^{commit}" 2> /dev/null \
+      || git -C "${SOURCE}" rev-parse "${BRANCH}^{commit}")"
+   if [ -n "${SOURCE_COMMIT}" ] && [ "${LOCAL}" != "${SOURCE_COMMIT}" ]; then
+      echo "branch ${BRANCH} moved: ${SOURCE_COMMIT} -> ${LOCAL}" >&2
+      echo "re-run the version resolution task" >&2
+      exit 1
+   fi
+   echo "local ${BRANCH} -> ${LOCAL}"
+   git -C "${SOURCE}" log -1 --oneline "${LOCAL}"
 
-REMOTE="$(git ls-remote --tags origin "refs/tags/${TAG}" | awk '{print $1}' | head -1)"
-REMOTE_PEELED="$(git ls-remote --tags origin "refs/tags/${TAG}^{}" | awk '{print $1}' | head -1)"
-
-if [ -z "${REMOTE}" ]; then
-   echo "tag ${TAG} is not pushed to origin (mulle-cc/mulle-clang-project)" >&2
-   exit 1
-fi
-
-if [ "${LOCAL}" != "${REMOTE}" ] && [ "${LOCAL}" != "${REMOTE_PEELED}" ]; then
-   echo "tag ${TAG} points to ${REMOTE} (peeled ${REMOTE_PEELED}) on origin," \
-        "but ${LOCAL} locally" >&2
-   exit 1
-fi
-
-echo "OK: tag ${TAG} -> ${LOCAL} on origin"
+   if git -C "${SOURCE}" remote get-url origin > /dev/null 2>&1; then
+      ORIGIN="$(git -C "${SOURCE}" ls-remote --heads origin "${BRANCH}" \
+         | awk '{print $1}' | head -1)"
+      if [ -z "${ORIGIN}" ]; then
+         echo "WARNING: ${BRANCH} is not pushed to origin" >&2
+      elif [ "${ORIGIN}" != "${LOCAL}" ]; then
+         echo "WARNING: origin ${BRANCH} is ${ORIGIN}, local is ${LOCAL} (unpushed)" >&2
+      else
+         echo "origin ${BRANCH} is in sync"
+      fi
+   fi
+   echo "OK: ${BRANCH} -> ${LOCAL} in ${SOURCE}"
+   ;;
+esac

@@ -1,6 +1,6 @@
 # Smoke test cross toolchain
 
-Verify the staging toolchain in `${MULLE_MINGW_PREFIX_BASE}/${MULLE_CLANG_PROJECT_TAG}.build`.
+Verify the staging toolchain in `${MULLE_MINGW_PREFIX_BASE}/.build`.
 
 ## Checks
 
