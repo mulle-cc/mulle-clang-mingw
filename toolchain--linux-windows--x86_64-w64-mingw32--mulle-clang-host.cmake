@@ -34,7 +34,7 @@ list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES
 # CMAKE_CXX_COMPILER_VERSION empty, and makes LLVM's CheckCompilerVersion.cmake
 # fail with "VERSION_LESS 5.0" -- which is why the build then needs
 # -DLLVM_FORCE_USE_OLD_TOOLCHAIN=ON. With those two lines gone, detection
-# reports "Clang 23.1.3" and the flag is unnecessary.
+# reports "Clang 23.1.7" and the flag is unnecessary.
 #
 # The frontend variant stays forced: that is what keeps CMake from treating
 # this compiler as MSVC-line and using /flags.

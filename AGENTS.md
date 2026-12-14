@@ -5,16 +5,16 @@ mulle-clang Windows cross toolchain: an `llvm-mingw` fork that builds
 
 ## Version model
 
-- LLVM version is three components (`23.1.3`); the mulle point release adds a
-  fourth (`23.1.3.0`, `23.1.3.1`, ...).
+- LLVM version is three components (`23.1.7`); the mulle point release adds a
+  fourth (`23.1.7.0`, `23.1.7.1`, ...).
 - The point version lives on the compiler branch in
-  `clang/bin/cmake-ninja.linux` (`VERSION="${VERSION:-23.1.3.1}"`). Read it from
+  `clang/bin/cmake-ninja.linux` (`VERSION="${VERSION:-23.1.7.1}"`). Read it from
   the branch; do not require a tag or commit pin.
-- Git tags (`23.1.3.0`, ...) are publishing artifacts only. A point release may
+- Git tags (`23.1.7.0`, ...) are publishing artifacts only. A point release may
   be built and installed locally while still untagged.
 - Check local vs remote branch before assuming a version:
-  `git -C <compiler> rev-parse mulle/23.1.3` vs
-  `git ls-remote --heads <compiler-remote> mulle/23.1.3`.
+  `git -C <compiler> rev-parse mulle/23.1.7` vs
+  `git ls-remote --heads <compiler-remote> mulle/23.1.7`.
 
 ## Building from local or remote source
 
@@ -24,10 +24,10 @@ branch. Both modes use the same commands:
 ```bash
 CC=clang CXX=clang++ \
 LLVM_REPOSITORY=/path/to/mulle-clang-project \   # or https://github.com/...
-LLVM_VERSION=mulle/23.1.3 \
+LLVM_VERSION=mulle/23.1.7 \
 LLVM_BUILD_TYPE=Release \
 TOOLCHAIN_ARCHS="i686 x86_64 armv7 aarch64" \
-   ./build-all.sh /opt/mulle-clang-project-windows/23.1.3.1
+   ./build-all.sh /opt/mulle-clang-project-windows/23.1.7.1
 ```
 
 - `build-llvm.sh` fetches remote branches with

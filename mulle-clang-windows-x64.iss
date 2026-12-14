@@ -3,7 +3,7 @@
 ; Compile with package-windows-installer, which passes AppVersion, StageDir and
 ; OutputDir; directly that is
 ;
-;   ISCC.exe mulle-clang-windows-x64.iss /DAppVersion=23.1.3.1 ^
+;   ISCC.exe mulle-clang-windows-x64.iss /DAppVersion=23.1.7.1 ^
 ;            /DStageDir=Z:\...\windows-stage /DOutputDir=Z:\...\dist
 ;
 ; StageDir defaults to windows-stage next to this file, the payload that
@@ -17,7 +17,7 @@
 ; executable).
 
 #ifndef AppVersion
-  #define AppVersion "23.1.3.1"
+  #define AppVersion "23.1.7.1"
 #endif
 #ifndef StageDir
   #define StageDir SourcePath + "\windows-stage"

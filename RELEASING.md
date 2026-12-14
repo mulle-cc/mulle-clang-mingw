@@ -1,11 +1,11 @@
 # Releasing the Windows cross toolchain
 
-This repository builds `mulle-cc/mulle-clang-project` (clang 23.1.3 plus the
+This repository builds `mulle-cc/mulle-clang-project` (clang 23.1.7 plus the
 mulle-objc runtime) as a **Linux-hosted cross compiler** that targets Windows.
 The result is published as two assets on a release of the compiler repository,
 `mulle-cc/mulle-clang-project`:
 
-| asset | example (23.1.3.1) | for |
+| asset | example (23.1.7.1) | for |
 | --- | --- | --- |
 | `mulle-clang-project-windows-<version>.tgz` | 132 MiB | unpacking anywhere, keeping several versions |
 | `mulle-clang-project-windows-<version>-<dist>-<arch>.deb` | 78 MiB (587 MiB installed) | `apt install ./…deb` on a Debian/Ubuntu host, and CI runners |
@@ -15,8 +15,8 @@ same installed tree, so they cannot disagree about the compiler.
 
 ## Version model
 
-LLVM's version has three components (`23.1.3`); the mulle point release adds a
-fourth (`23.1.3.0`, `23.1.3.1`, …). The point version is the default of
+LLVM's version has three components (`23.1.7`); the mulle point release adds a
+fourth (`23.1.7.0`, `23.1.7.1`, …). The point version is the default of
 `VERSION` in `clang/bin/cmake-ninja.linux` on the compiler branch — read it from
 the branch, there is nothing to pin. Git tags and GitHub releases are
 publishing artifacts only; a point release can be built, installed and packaged
@@ -28,8 +28,8 @@ locally while still untagged.
    neither writes release notes (run the compiler's release-notes task
    afterwards so the Windows install snippet is in the body).
 
-   ``` bash   gh release create 23.1.3.1 --repo mulle-cc/mulle-clang-project \
-      --title "mulle-clang 23.1.3.1" \
+   ``` bash   gh release create 23.1.7.1 --repo mulle-cc/mulle-clang-project \
+      --title "mulle-clang 23.1.7.1" \
       --notes "Windows cross toolchain: tarball and Debian package."
    ```
 
@@ -83,12 +83,12 @@ gh secret set MULLE_CLANG_PROJECT_TOKEN --repo mulle-cc/mulle-clang-mingw
 
 # 3. stage 1: tarball and deb
 gh workflow run mulle-release.yml --repo mulle-cc/mulle-clang-mingw \
-   -f tag=23.1.3.1 -f compiler_branch=mulle/23.1.3 -f expected_version=23.1.3.1
+   -f tag=23.1.7.1 -f compiler_branch=mulle/23.1.7 -f expected_version=23.1.7.1
 gh run watch --repo mulle-cc/mulle-clang-mingw
 
 # 4. stage 2: downloads that deb back and cross-builds the Windows host
 gh workflow run mulle-windows-host.yml --repo mulle-cc/mulle-clang-mingw \
-   -f tag=23.1.3.1 -f compiler_branch=mulle/23.1.3
+   -f tag=23.1.7.1 -f compiler_branch=mulle/23.1.7
 gh run watch --repo mulle-cc/mulle-clang-mingw
 
 # 5. only now, once stage 2 has uploaded
@@ -133,9 +133,9 @@ needs nothing more, and the secret carries the write access.
 
 ``` bash
 gh workflow run mulle-release.yml --repo mulle-cc/mulle-clang-mingw \
-   -f tag=23.1.3.1 \
-   -f compiler_branch=mulle/23.1.3 \
-   -f expected_version=23.1.3.1
+   -f tag=23.1.7.1 \
+   -f compiler_branch=mulle/23.1.7 \
+   -f expected_version=23.1.7.1
 gh run watch --repo mulle-cc/mulle-clang-mingw
 ```
 
@@ -144,7 +144,7 @@ Inputs:
 | input | required | default | meaning |
 | --- | --- | --- | --- |
 | `tag` | yes | — | release on `mulle-cc/mulle-clang-project` to attach to; the job fails in its second step if it does not exist, before spending an hour |
-| `compiler_branch` | yes | `mulle/23.1.3` | branch or tag in the compiler repository to build |
+| `compiler_branch` | yes | `mulle/23.1.7` | branch or tag in the compiler repository to build |
 | `expected_version` | no | empty | abort unless the built compiler reports exactly this point version |
 | `runner` | yes | `nscloud-ubuntu-22.04-amd64-16x32` | Namespace machine label (`nscloud-<os>-<arch>-<shape>`) or `namespace-profile-<name>` profile |
 | `archs` | yes | `i686 x86_64 armv7 aarch64` | target architectures |
@@ -155,7 +155,7 @@ attached to the run itself for seven days.
 
 ``` bash
 gh run download --repo mulle-cc/mulle-clang-mingw \
-   -n toolchain-23.1.3.1 -D dist
+   -n toolchain-23.1.7.1 -D dist
 ```
 
 ### What the job does, and what it checks
@@ -187,7 +187,7 @@ gh run download --repo mulle-cc/mulle-clang-mingw \
    arrived.
 
 The distro suffix comes from the runner image, so the default
-`nscloud-ubuntu-22.04-…` shape yields `jammy` (`…-23.1.3.1-jammy-amd64.deb`)
+`nscloud-ubuntu-22.04-…` shape yields `jammy` (`…-23.1.7.1-jammy-amd64.deb`)
 and a 24.04-based shape yields `noble`. That changes the name and the glibc
 floor, not the payload.
 
@@ -222,7 +222,7 @@ which is how `mulle-objc.mrc` refers to the compiler's own bundle.
 `package-deb` can also be used by hand:
 
 ``` bash
-ROOT=/opt/mulle-clang-project-windows OUTDIR=dist ./package-deb 23.1.3.1
+ROOT=/opt/mulle-clang-project-windows OUTDIR=dist ./package-deb 23.1.7.1
 ```
 
 Without a version argument it takes the version `latest` points at; without
@@ -232,8 +232,8 @@ Without a version argument it takes the version `latest` points at; without
 
 ``` bash
 cd "$(mktemp -d)"
-gh release download 23.1.3.1 --repo mulle-cc/mulle-clang-project \
-   --pattern 'mulle-clang-project-windows-23.1.3.1*'
+gh release download 23.1.7.1 --repo mulle-cc/mulle-clang-project \
+   --pattern 'mulle-clang-project-windows-23.1.7.1*'
 sha256sum -c *.sha256
 
 # deb metadata and payload
@@ -250,7 +250,7 @@ The deb installs `/opt/mulle-clang-project-windows/<version>` and points
 consumer needs no configuration:
 
 ``` bash
-sudo apt install ./mulle-clang-project-windows-23.1.3.1-noble-amd64.deb
+sudo apt install ./mulle-clang-project-windows-23.1.7.1-noble-amd64.deb
 /opt/mulle-clang-project-windows/latest/bin/x86_64-w64-mingw32-clang --version
 ```
 
@@ -272,7 +272,7 @@ same kind of Namespace runner:
 | input | required | default | meaning |
 | --- | --- | --- | --- |
 | `tag` | yes | — | release carrying the stage-1 `.deb`; missing release or asset fails before anything is built |
-| `compiler_branch` | yes | `mulle/23.1.3` | branch or tag in the compiler repository, checked out for the source |
+| `compiler_branch` | yes | `mulle/23.1.7` | branch or tag in the compiler repository, checked out for the source |
 | `runner` | yes | `nscloud-ubuntu-22.04-amd64-16x32` | as in stage 1 |
 | `upload` | no | `true` | also attach the installer to the release |
 
@@ -304,7 +304,7 @@ Then `./package-windows-installer` runs Inno Setup's `ISCC` under wine (the job
 installs Inno 6.7.4 into its own `WINEPREFIX`) against
 `mulle-clang-windows-x64.iss`, producing
 `dist/mulle-clang-<version>-windows-x64.exe` plus `.sha256` — 883,648,465
-bytes for 23.1.3.1, from a payload of about 1.5 GB.
+bytes for 23.1.7.1, from a payload of about 1.5 GB.
 
 Under wine, before uploading, the job verifies: `--version` reports the
 resolved version with vendor `mulle`; a C program compiles **and links** with

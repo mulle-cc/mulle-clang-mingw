@@ -18,7 +18,7 @@ if [ -z "${VERSION}" ]; then
 fi
 
 TAG="${MULLE_CLANG_PROJECT_TAG:-${VERSION}}"
-BRANCH="${MULLE_CLANG_BRANCH:-mulle/23.1.3}"
+BRANCH="${MULLE_CLANG_BRANCH:-mulle/23.1.7}"
 RUNNER="${MULLE_MINGW_RUNNER:-nscloud-ubuntu-22.04-amd64-16x32}"
 UPLOAD="${MULLE_MINGW_UPLOAD:-true}"
 WORKFLOW="mulle-windows-host.yml"

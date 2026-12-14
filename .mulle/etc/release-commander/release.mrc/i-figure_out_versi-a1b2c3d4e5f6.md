@@ -11,8 +11,8 @@ is needed.
 | `MULLE_CLANG_SOURCE` | local path or `https://...` URL of `mulle-clang-project` |
 | `MULLE_CLANG_BRANCH` | compiler branch, must be `mulle/<LLVM major.minor>` |
 | `MULLE_CLANG_PROJECT_VERSION` | optional override; if set it must match the branch |
-| `MULLE_MINGW_UPSTREAM_TAG` | `mstorsjo/llvm-mingw` date tag for that LLVM release (e.g. `20261006` for LLVM 23.1.3) |
-| `MULLE_MINGW_UPSTREAM_LLVM_VERSION` | LLVM version of the compiler branch, e.g. `23.1.3` |
+| `MULLE_MINGW_UPSTREAM_TAG` | `mstorsjo/llvm-mingw` date tag for that LLVM release (e.g. `20261202` for LLVM 23.1.7) |
+| `MULLE_MINGW_UPSTREAM_LLVM_VERSION` | LLVM version of the compiler branch, e.g. `23.1.7` |
 | `MULLE_MINGW_PREVIOUS_BRANCH` | branch to fork the new release branch from |
 | `MULLE_MINGW_ARCHS` | architectures to build |
 

@@ -17,6 +17,6 @@ Nothing is merged yet. If the commit list is empty the dependency is already up 
 date, and steps 2 and 3 will be no-ops.
 
 `upstream` is `mstorsjo/llvm-mingw`; the mulle branch is `mulle/<llvm-version>`
-(currently `mulle/23.1.3`). This merges llvm-mingw upstream into the mulle branch.
+(currently `mulle/23.1.7`). This merges llvm-mingw upstream into the mulle branch.
 The *compiler major* upgrade is a separate `upgrade.mrc` inside `llvm-project/`.
 
