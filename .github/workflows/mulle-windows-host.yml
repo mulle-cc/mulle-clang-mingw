@@ -1,0 +1,276 @@
+name: Build the Windows-hosted compiler and installer
+
+# Stage two. Takes the stage-1 Debian package from a compiler release, installs
+# it, cross-builds the compiler that RUNS ON WINDOWS from it, and wraps the
+# payload in the Inno Setup installer.
+#
+# Stage 1 (mulle-release.yml) puts the deb on the release; this job only
+# consumes it, so a broken stage 1 fails here at the install, before building.
+#
+# Inno Setup is Windows software and runs under wine here, which is how the
+# installer was measured. No step needs a Windows machine; MSBuild integration
+# and winget do, and are out of scope.
+#
+# Reading the release assets and, with upload, attaching the installer, both
+# need MULLE_CLANG_PROJECT_TOKEN (a classic PAT with the public_repo scope;
+# both repositories are public). GITHUB_TOKEN is scoped to this repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release on mulle-cc/mulle-clang-project carrying the stage-1 deb
+        required: true
+        type: string
+      compiler_branch:
+        description: Branch or tag in mulle-cc/mulle-clang-project
+        required: true
+        default: mulle/23.1.3
+        type: string
+      runner:
+        description: Namespace runner label (nscloud-<os>-<arch>-<shape> or namespace-profile-<name>)
+        required: true
+        default: nscloud-ubuntu-22.04-amd64-16x32
+        type: string
+      upload:
+        description: Upload the installer to the release
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  MULLE_CLANG_PROJECT_REPO: mulle-cc/mulle-clang-project
+  COMPILER_REPOSITORY: https://github.com/mulle-cc/mulle-clang-project.git
+  INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+  LC_ALL: C
+
+jobs:
+  windows-host:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 480
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Fail early if the release is missing
+        env:
+          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" > /dev/null
+
+      - name: Install prerequisites
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          # As in stage 1: install only what the image is missing. wine is the
+          # one dependency stage 1 does not need.
+          need=""
+          for p in clang lld ninja-build cmake \
+                   zlib1g-dev libzstd-dev libxml2-dev file curl xz-utils \
+                   wine wine64; do
+             dpkg -s "${p}" > /dev/null 2>&1 || need="${need} ${p}"
+          done
+          if [ -n "${need}" ]; then
+             sudo apt-get update
+             sudo apt-get install -y --no-install-recommends ${need}
+          fi
+
+          if ! command -v gh > /dev/null 2>&1; then
+             sudo mkdir -p -m 755 /etc/apt/keyrings
+             curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+                | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null
+             sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+             echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+                | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+             sudo apt-get update
+             sudo apt-get install -y --no-install-recommends gh
+          fi
+
+          wine --version
+          cmake --version | head -1
+          ninja --version
+          gh --version | head -1
+
+      - name: Install the stage-1 deb
+        id: stage1
+        env:
+          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/stage1"
+          gh release download "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" \
+             --pattern 'mulle-clang-project-windows-*-amd64.deb*' \
+             --dir "${RUNNER_TEMP}/stage1"
+          ( cd "${RUNNER_TEMP}/stage1" && sha256sum --ignore-missing -c ./*.sha256 )
+
+          shopt -s nullglob
+          debs=( "${RUNNER_TEMP}/stage1"/*.deb )
+          if [ "${#debs[@]}" -ne 1 ]; then
+             echo "expected one .deb on the release, found ${#debs[@]}" >&2
+             exit 1
+          fi
+          echo "=== ${debs[0]}"
+
+          sudo apt-get update
+          sudo apt-get install -y "${debs[0]}"
+
+          VERSION="$(basename "$(readlink -f /opt/mulle-clang-project-windows/latest)")"
+          echo "=== stage-1 toolchain ${VERSION}"
+          /opt/mulle-clang-project-windows/latest/bin/x86_64-w64-mingw32-clang --version | head -1
+          echo "VERSION=${VERSION}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out the compiler source
+        env:
+          CHECKOUT_ONLY: '1'
+          LLVM_REPOSITORY: ${{ env.COMPILER_REPOSITORY }}
+          LLVM_VERSION: ${{ inputs.compiler_branch }}
+        run: ./build-llvm.sh
+
+      - name: Build the Windows-host compiler
+        run: ./build-windows-host.sh
+
+      - name: Smoke test under wine
+        env:
+          VERSION: ${{ steps.stage1.outputs.VERSION }}
+        run: |
+          export WINEPREFIX="${RUNNER_TEMP}/wine-smoke"
+          export WINEDEBUG=-all
+          B="${PWD}/windows-stage/bin"
+
+          wine "${B}/mulle-clang-cl.exe" --version | tee version.txt
+          grep -q "mulle" version.txt
+          grep -q "${VERSION}" version.txt
+
+          # Links without -fuse-ld or --rtlib: lld and compiler-rt are the
+          # compiled-in defaults. This is what the fix-ups in the payload buy.
+          printf '#include <stdio.h>\nint main(void){puts("hello from windows host");return 0;}\n' > hello.c
+          wine "${B}/mulle-clang.exe" --target=x86_64-w64-windows-gnu hello.c -o hello.exe
+          case "$(file -b hello.exe)" in
+          *"PE32+"*)
+             ;;
+          *)
+             echo "not a Windows executable: $(file -b hello.exe)" >&2
+             exit 1
+             ;;
+          esac
+          OUTPUT="$(wine hello.exe)"
+          [ "${OUTPUT}" = "hello from windows host" ] \
+             || { echo "unexpected output: ${OUTPUT}" >&2; exit 1; }
+          echo "=== ${OUTPUT}"
+
+      - name: Install Inno Setup under wine
+        run: |
+          export WINEPREFIX="${RUNNER_TEMP}/wine-inno"
+          export WINEDEBUG=-all
+          # The vendor's own page links this GitHub release asset.
+          # files.jrsoftware.org answers 404 for the same file name, and
+          # download.php/is.exe serves an HTML page, not the installer.
+          curl -fsSL -o "${RUNNER_TEMP}/innosetup.exe" "${INNO_SETUP_URL}"
+          file "${RUNNER_TEMP}/innosetup.exe"
+          wine "${RUNNER_TEMP}/innosetup.exe" /VERYSILENT /SUPPRESSMSGBOXES '/DIR=C:\Inno'
+          test -f "${WINEPREFIX}/drive_c/Inno/ISCC.exe"
+          echo "=== Inno Setup installed from ${INNO_SETUP_URL}"
+
+      - name: Build the installer
+        env:
+          WINEPREFIX: ${{ runner.temp }}/wine-inno
+          VERSION: ${{ steps.stage1.outputs.VERSION }}
+        run: ./package-windows-installer
+
+      - name: Install, run and uninstall the setup under wine
+        env:
+          VERSION: ${{ steps.stage1.outputs.VERSION }}
+        run: |
+          export WINEPREFIX="${RUNNER_TEMP}/wine-install"
+          export WINEDEBUG=-all
+          SETUP="$(ls dist/mulle-clang-*-windows-x64.exe)"
+          APP="${WINEPREFIX}/drive_c/Program Files/mulle-objc/mulle-clang-project/${VERSION}"
+
+          wine "${SETUP}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          [ -x "${APP}/bin/mulle-clang.exe" ] \
+             || { echo "install did not create ${APP}" >&2; exit 1; }
+          wine "${APP}/bin/mulle-clang-cl.exe" --version | head -1
+
+          # The [Registry] PATH entry is what makes the tools usable from a new
+          # shell; assert it arrived. Capture into a variable: `reg query |
+          # grep -q` would kill wine with SIGPIPE under pipefail.
+          path_value="$(wine reg query \
+             'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' \
+             /v Path 2>/dev/null || true)"
+          case "${path_value}" in
+          *"${VERSION}"*)
+             ;;
+          *)
+             echo "install did not add ${VERSION} to the machine PATH" >&2
+             exit 1
+             ;;
+          esac
+
+          # Inno's uninstaller re-executes itself from %TEMP% and returns
+          # before it has removed anything, so poll both the payload and the
+          # PATH entry instead of checking once.
+          wine "${APP}/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+          for i in $(seq 1 120); do
+             path_value="$(wine reg query \
+                'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' \
+                /v Path 2>/dev/null || true)"
+             case "${path_value}" in
+             *"${VERSION}"*)
+                sleep 1
+                continue
+                ;;
+             esac
+             [ -e "${APP}/bin/mulle-clang.exe" ] || break
+             sleep 1
+          done
+
+          path_value="$(wine reg query \
+             'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' \
+             /v Path 2>/dev/null || true)"
+          case "${path_value}" in
+          *"${VERSION}"*)
+             echo "uninstall left ${VERSION} in the machine PATH" >&2
+             exit 1
+             ;;
+          esac
+          [ ! -e "${APP}/bin/mulle-clang.exe" ] \
+             || { echo "uninstall left the payload in ${APP}" >&2; exit 1; }
+          echo "=== install/uninstall round trip ok"
+
+      - name: Upload the installer to the compiler release
+        if: ${{ inputs.upload }}
+        env:
+          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release upload "${TAG}" \
+             --repo "${MULLE_CLANG_PROJECT_REPO}" \
+             --clobber \
+             dist/mulle-clang-*-windows-x64.exe \
+             dist/mulle-clang-*-windows-x64.exe.sha256
+
+          for f in dist/mulle-clang-*-windows-x64.exe; do
+             name="$(basename "$f")"
+             local_size="$(stat -c %s "$f")"
+             remote_size="$(gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" \
+                --json assets -q ".assets[] | select(.name == \"${name}\") | .size")"
+             if [ -z "${remote_size}" ]; then
+                echo "${name} is not attached to the release" >&2
+                exit 1
+             fi
+             if [ "${local_size}" != "${remote_size}" ]; then
+                echo "${name} size mismatch: local ${local_size}, remote ${remote_size}" >&2
+                exit 1
+             fi
+             echo "OK: ${name} (${remote_size} bytes)"
+          done
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: windows-installer-${{ steps.stage1.outputs.VERSION || 'unknown' }}
+          path: dist/*
+          retention-days: 7
+          if-no-files-found: warn

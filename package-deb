@@ -1,0 +1,143 @@
+#! /bin/sh
+#
+# Wrap an installed Windows cross toolchain into a Debian package.
+#
+#   package-deb [version]
+#
+# Packages /opt/mulle-clang-project-windows/<version> (built by build-all.sh,
+# installed by the release bundle's "install toolchain locally" task) for the
+# build host. This is stage one of the Windows compiler chain: a CI runner
+# installs this package and cross-builds the Windows-hosted compiler from it,
+# so the payload has to be the complete toolchain -- driver wrappers, the
+# mingw-w64 sysroot, compiler-rt builtins, lld, libc++ and the shared
+# libLLVM/libclang-cpp that the driver itself loads. Nothing is trimmed.
+#
+# The tree is relocatable: the driver wrappers resolve sysroot and resource
+# directory from their own path, and libclang-cpp/libLLVM are found through
+# RUNPATH $ORIGIN/../lib. So the package installs the tree verbatim, and an
+# extracted copy (dpkg-deb -x) works from any prefix as well.
+#
+# Environment:
+#   ROOT     installation root (default: /opt/mulle-clang-project-windows)
+#   OUTDIR   directory for the .deb (default: current directory)
+#   DIST     Debian release name (default: the host's)
+#   ARCH     architecture (default: dpkg --print-architecture)
+#
+# Output: mulle-clang-project-windows-<version>-<dist>-<arch>.deb
+#
+# The package owns /opt/mulle-clang-project-windows/latest, so upgrading
+# replaces the symlink and works; two versions installed side by side through
+# dpkg do not. The tarball stays the way to keep several versions around.
+
+set -e
+
+get_dist()
+{
+   if [ -f /etc/os-release ]
+   then
+      ( . /etc/os-release && echo "${VERSION_CODENAME}" )
+      return
+   fi
+
+   lsb_release -sc 2> /dev/null | tail -1
+}
+
+die()
+{
+   echo "$0: $*" >&2
+   exit 1
+}
+
+
+ROOT="${ROOT:-/opt/mulle-clang-project-windows}"
+OUTDIR="${OUTDIR:-.}"
+ARCH="${ARCH:-$(dpkg --print-architecture)}"
+DIST="${DIST:-$(get_dist)}"
+
+VERSION="$1"
+if [ -z "${VERSION}" ]
+then
+   [ -L "${ROOT}/latest" ] || die "no version given and ${ROOT}/latest is not a symlink"
+   VERSION="$(basename "$(readlink "${ROOT}/latest")")"
+fi
+
+TREE="${ROOT}/${VERSION}"
+[ -d "${TREE}" ] || die "no toolchain at ${TREE}"
+[ -x "${TREE}/bin/clang" ] || die "${TREE}/bin/clang is missing or not executable"
+
+PREFIX="opt/mulle-clang-project-windows"
+DEB="${OUTDIR}/mulle-clang-project-windows-${VERSION}-${DIST}-${ARCH}.deb"
+
+echo "=== packaging ${TREE}" >&2
+
+STAGE="$(mktemp -d)"
+cleanup()
+{
+   if [ -n "${STAGE}" ]
+   then
+      rm -rf "${STAGE}"
+   fi
+}
+trap cleanup EXIT INT TERM
+
+# Hardlinks keep the staging copy instant and cheap; the fallback is for a
+# ROOT on another filesystem. The tree's contents are copied into a directory
+# created here, so the result is one level deep either way -- given an
+# existing target, cp would nest the source inside it instead.
+DEST="${STAGE}/${PREFIX}/${VERSION}"
+mkdir -p "${DEST}"
+if [ "$(stat -c %d "${TREE}")" = "$(stat -c %d "${STAGE}")" ] &&
+   cp -al "${TREE}/." "${DEST}/" 2> /dev/null
+then
+   :
+else
+   # A cross-device hardlink fails per file after a full walk, so only try it
+   # when both live on the same filesystem.
+   echo "=== copying the toolchain" >&2
+   rm -rf "${DEST}"
+   mkdir -p "${DEST}"
+   cp -a "${TREE}/." "${DEST}/"
+fi
+ln -s "${VERSION}" "${STAGE}/${PREFIX}/latest"
+
+mkdir -p "${STAGE}/DEBIAN"
+chmod 755 "${STAGE}" "${STAGE}/DEBIAN"
+
+# Installed-Size is in KiB, like du -k. Measured before the control files
+# exist, so they don't count.
+INSTALLED="$(du -sk "${STAGE}/${PREFIX}" | cut -f 1)"
+
+cat > "${STAGE}/DEBIAN/control" <<EOF
+Package: mulle-clang-project-windows
+Version: ${VERSION}
+Architecture: ${ARCH}
+Maintainer: Nat! <nat-cpack@mulle-kybernetik.com>
+Installed-Size: ${INSTALLED}
+Depends: libc6, libstdc++6, zlib1g, libzstd1, libxml2
+Section: devel
+Priority: optional
+Homepage: https://github.com/mulle-cc/mulle-clang-mingw
+Description: mulle-clang cross compiler for Windows, hosted on Linux
+ mulle-clang (clang 23.1.3 with the mulle-objc runtime), built by
+ mulle-clang-mingw as a Linux-hosted compiler that targets Windows. It
+ runs on the host and emits PE/COFF; it does not run on Windows. The
+ Windows-hosted compiler is built from this one.
+ .
+ Ships the target-prefixed driver wrappers, the mingw-w64 sysroot, the
+ compiler-rt builtins, lld and the libc++ headers and libraries for
+ i686, x86_64, armv7 and aarch64.
+ .
+ The tree is relocatable and self locating. Use
+ /opt/mulle-clang-project-windows/latest/bin/x86_64-w64-mingw32-clang, or
+ put that bin directory on PATH. /opt/mulle-clang-project-windows/latest
+ points at the installed version.
+EOF
+chmod 644 "${STAGE}/DEBIAN/control"
+
+( cd "${STAGE}" && find "${PREFIX}" -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums )
+chmod 644 "${STAGE}/DEBIAN/md5sums"
+
+mkdir -p "${OUTDIR}"
+dpkg-deb --root-owner-group -Zxz --build "${STAGE}" "${DEB}"
+
+echo "=== ${DEB} ($(du -h "${DEB}" | cut -f 1))" >&2

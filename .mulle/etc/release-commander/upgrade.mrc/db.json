@@ -1,0 +1,54 @@
+{
+    "files": [
+        {
+            "title": "Inspect upstream and record target",
+            "filename": "i-inspect_upstream-0001.md",
+            "scriptFilename": "s-inspect_upstream-0001.sh",
+            "uuid": "0001",
+            "principalTool": "git",
+            "settings": {
+                "WORK_DIR": "/home/src/srcO/mulle-cc/mulle-clang-mingw",
+                "APPLY_MODE": "merge"
+            },
+            "status": "todo",
+            "skillLevel": "Low"
+        },
+        {
+            "title": "Apply upstream upgrade",
+            "filename": "i-apply_upgrade-0002.md",
+            "scriptFilename": "s-apply_upgrade-0002.sh",
+            "uuid": "0002",
+            "principalTool": "git",
+            "settings": {
+                "WORK_DIR": "/home/src/srcO/mulle-cc/mulle-clang-mingw",
+                "APPLY_MODE": "merge"
+            },
+            "status": "todo",
+            "skillLevel": "High"
+        },
+        {
+            "title": "Finalize version, commit, and verify",
+            "filename": "i-finalize-0003.md",
+            "scriptFilename": "s-finalize-0003.sh",
+            "uuid": "0003",
+            "principalTool": "git",
+            "settings": {
+                "WORK_DIR": "/home/src/srcO/mulle-cc/mulle-clang-mingw",
+                "APPLY_MODE": "merge"
+            },
+            "status": "todo",
+            "skillLevel": "Medium"
+        }
+    ],
+    "settings": {},
+    "environmentVariables": {
+        "WORK_DIR": "/home/src/srcO/mulle-cc/mulle-clang-mingw",
+        "UPSTREAM_REMOTE": "upstream",
+        "UPSTREAM_URL": "https://github.com/mstorsjo/llvm-mingw.git",
+        "UPSTREAM_REF": "upstream/master",
+        "APPLY_MODE": "merge",
+        "TARGET_RECORD": "/home/src/srcO/mulle-cc/mulle-clang-mingw/.git/mulle-upgrade-target",
+        "PUSH_REMOTE": "origin",
+        "PUSH_BRANCH": ""
+    }
+}

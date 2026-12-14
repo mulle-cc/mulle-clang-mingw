@@ -58,6 +58,15 @@ mulle-sde init -d cross-test \
 )
 ```
 
+## Releasing
+
+The Windows cross toolchain is published as a tarball and a Debian package on
+a release of
+[mulle-cc/mulle-clang-project](https://github.com/mulle-cc/mulle-clang-project).
+See [RELEASING.md](RELEASING.md) for the GitHub Actions workflow, the
+`MULLE_CLANG_PROJECT_TOKEN` secret it needs, and the local release-commander
+fallback.
+
 ---
 
 LLVM MinGW

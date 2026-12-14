@@ -74,10 +74,46 @@
       "skillLevel": "Low"
     },
     {
-      "title": "Upload tarball to compiler release",
+      "title": "Package Windows toolchain deb",
+      "filename": "i-package_windows_deb-d0e1f2a3b4c5.md",
+      "scriptFilename": "s-package_windows_deb-d0e1f2a3b4c5.sh",
+      "uuid": "d0e1f2a3-b4c5-4000-0000-000000000000",
+      "principalTool": "dpkg-deb",
+      "status": "todo",
+      "skillLevel": "Low"
+    },
+    {
+      "title": "Upload tarball and deb to compiler release",
       "filename": "i-upload_tarball_t-c9d0e1f2a3b4.md",
       "scriptFilename": "s-upload_tarball_t-c9d0e1f2a3b4.sh",
       "uuid": "c9d0e1f2-a3b4-4000-0000-000000000000",
+      "principalTool": "gh",
+      "status": "todo",
+      "skillLevel": "Low"
+    },
+    {
+      "title": "Run stage 1 on GitHub Actions",
+      "filename": "i-run_stage_1_on_g-d1e2f3a45b6c.md",
+      "scriptFilename": "s-run_stage_1_on_g-d1e2f3a45b6c.sh",
+      "uuid": "d1e2f3a4-5b6c-4000-0000-000000000000",
+      "principalTool": "gh",
+      "status": "todo",
+      "skillLevel": "Low"
+    },
+    {
+      "title": "Run stage 2 on GitHub Actions",
+      "filename": "i-run_stage_2_on_g-e2f3a4b56c7d.md",
+      "scriptFilename": "s-run_stage_2_on_g-e2f3a4b56c7d.sh",
+      "uuid": "e2f3a4b5-6c7d-4000-0000-000000000000",
+      "principalTool": "gh",
+      "status": "todo",
+      "skillLevel": "Low"
+    },
+    {
+      "title": "Verify release and retire the token",
+      "filename": "i-verify_release_a-f3a4b5c67d8e.md",
+      "scriptFilename": "s-verify_release_a-f3a4b5c67d8e.sh",
+      "uuid": "f3a4b5c6-7d8e-4000-0000-000000000000",
       "principalTool": "gh",
       "status": "todo",
       "skillLevel": "Low"
@@ -96,6 +132,10 @@
     "MULLE_MINGW_ARCHS": "i686 x86_64 armv7 aarch64",
     "MULLE_MINGW_DIST_DIR": "/opt/mulle-clang-project-windows/dist",
     "MULLE_CLANG_PROJECT_REPO": "mulle-cc/mulle-clang-project",
+    "MULLE_MINGW_GITHUB_REPO": "mulle-cc/mulle-clang-mingw",
+    "MULLE_MINGW_MRC_DIR": "/home/src/srcO/mulle-cc/mulle-clang-mingw/.mulle/etc/release-commander/release.mrc",
+    "MULLE_MINGW_RUNNER": "nscloud-ubuntu-22.04-amd64-16x32",
+    "MULLE_MINGW_UPLOAD": "true",
     "PWD": "/home/src/srcO/mulle-cc/mulle-clang-mingw",
     "LC_ALL": "C"
   },

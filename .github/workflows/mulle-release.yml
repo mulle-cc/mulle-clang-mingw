@@ -1,0 +1,256 @@
+name: Package toolchain for the compiler release
+
+# Builds the Windows cross toolchain from a branch of the compiler repository,
+# packages it as the tarball and the Debian package, and attaches both to a
+# release on mulle-cc/mulle-clang-project.
+#
+# The release must already exist; this workflow does not create it. Writing to
+# that repository needs MULLE_CLANG_PROJECT_TOKEN, a classic PAT with the
+# public_repo scope (both repositories are public). This repository's own
+# GITHUB_TOKEN cannot reach it, and the permissions block below governs only
+# the token GitHub mints for this repository.
+#
+# The build mirrors the release commander: same build-all.sh invocation, same
+# installed layout (opt/mulle-clang-project-windows/<version> plus a relative
+# `latest` symlink), same package-deb. The layout is created under the runner's
+# temp directory rather than /opt, so no step needs root and the artifacts are
+# shaped exactly as the ones built by hand.
+#
+# The job runs on a Namespace runner (namespace.so). `runs-on` is the `runner`
+# input: one machine label (`nscloud-<os>-<arch>-<shape>`) or a
+# `namespace-profile-<name>` profile. Those runners are self-hosted, so GitHub's
+# six hour cap for hosted jobs does not apply, and the default shape has the
+# cores the four-arch LLVM build wants. Their images are Ubuntu, but not
+# GitHub's images: the prerequisites step installs whatever is missing,
+# including the gh CLI.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag on mulle-cc/mulle-clang-project
+        required: true
+        type: string
+      compiler_branch:
+        description: Branch or tag in mulle-cc/mulle-clang-project
+        required: true
+        default: mulle/23.1.3
+        type: string
+      expected_version:
+        description: Fail unless the built compiler reports this version (optional)
+        required: false
+        default: ''
+        type: string
+      runner:
+        description: Namespace runner label (nscloud-<os>-<arch>-<shape> or namespace-profile-<name>)
+        required: true
+        default: nscloud-ubuntu-22.04-amd64-16x32
+        type: string
+      archs:
+        description: Target architectures
+        required: true
+        default: i686 x86_64 armv7 aarch64
+        type: string
+      upload:
+        description: Upload the assets to the release
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  MULLE_CLANG_PROJECT_REPO: mulle-cc/mulle-clang-project
+  COMPILER_REPOSITORY: https://github.com/mulle-cc/mulle-clang-project.git
+  LC_ALL: C
+
+jobs:
+  package:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 480
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Fail early if the release is missing
+        env:
+          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" > /dev/null
+
+      - name: Install prerequisites
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          # Namespace images are not GitHub's, so neither the build
+          # prerequisites nor the gh CLI can be assumed. Install only what is
+          # missing, so a cached or preloaded image costs no apt round trip.
+          need=""
+          for p in clang lld ninja-build cmake \
+                   zlib1g-dev libzstd-dev libxml2-dev file curl; do
+             dpkg -s "${p}" > /dev/null 2>&1 || need="${need} ${p}"
+          done
+          if [ -n "${need}" ]; then
+             sudo apt-get update
+             sudo apt-get install -y --no-install-recommends ${need}
+          fi
+
+          # gh is not in the Ubuntu archive; cli.github.com carries it.
+          if ! command -v gh > /dev/null 2>&1; then
+             sudo mkdir -p -m 755 /etc/apt/keyrings
+             curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+                | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null
+             sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+             echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+                | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+             sudo apt-get update
+             sudo apt-get install -y --no-install-recommends gh
+          fi
+
+          clang --version | head -1
+          cmake --version | head -1
+          ninja --version
+          gh --version | head -1
+
+      - name: Build the cross toolchain
+        env:
+          CC: clang
+          CXX: clang++
+          LLVM_REPOSITORY: ${{ env.COMPILER_REPOSITORY }}
+          LLVM_VERSION: ${{ inputs.compiler_branch }}
+          LLVM_BUILD_TYPE: Release
+          TOOLCHAIN_ARCHS: ${{ inputs.archs }}
+        run: ./build-all.sh "${RUNNER_TEMP}/toolchain"
+
+      - name: Resolve the built version
+        id: version
+        env:
+          EXPECTED: ${{ inputs.expected_version }}
+        run: |
+          VERSION="$(grep -o 'VERSION:-[0-9][0-9.]*' \
+             llvm-project/clang/bin/cmake-ninja.linux | head -1 | sed 's/VERSION:-//')"
+          if [ -z "${VERSION}" ]; then
+             echo "cannot read VERSION from the built source" >&2
+             exit 1
+          fi
+          if [ -n "${EXPECTED}" ] && [ "${EXPECTED}" != "${VERSION}" ]; then
+             echo "built ${VERSION}, expected ${EXPECTED}" >&2
+             exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "built ${VERSION} from $(git -C llvm-project rev-parse HEAD)"
+
+      - name: Smoke test
+        env:
+          ARCHS: ${{ inputs.archs }}
+        run: |
+          T="${RUNNER_TEMP}/toolchain"
+          "${T}/bin/x86_64-w64-mingw32-clang" --version | head -1
+          "${T}/bin/ld.lld" --version | head -1
+
+          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > hello.c
+          printf '#include <iostream>\n#include <vector>\nint main(){std::vector<int> v{1,2,3};int s=0;for(int x:v)s+=x;std::cout<<s<<"\\n";}\n' > hello.cpp
+
+          for a in ${ARCHS}; do
+             "${T}/bin/${a}-w64-mingw32-clang" hello.c -o "hello-${a}.exe"
+             case "$(file -b "hello-${a}.exe")" in
+             *"MS Windows"*) ;;
+             *) echo "not a Windows executable for ${a}" >&2; exit 1 ;;
+             esac
+             echo "${a}: $(file -b "hello-${a}.exe")"
+          done
+
+          "${T}/bin/x86_64-w64-mingw32-clang++" hello.cpp -o hello-cpp.exe
+          case "$(file -b hello-cpp.exe)" in
+          *"MS Windows"*) ;;
+          *) echo "C++ executable is not a Windows binary" >&2; exit 1 ;;
+          esac
+
+      - name: Install into the release layout
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          BASE="${RUNNER_TEMP}/root/opt/mulle-clang-project-windows"
+          mkdir -p "${BASE}"
+          mv "${RUNNER_TEMP}/toolchain" "${BASE}/${VERSION}"
+          ln -sfn "${VERSION}" "${BASE}/latest"
+          "${BASE}/latest/bin/x86_64-w64-mingw32-clang" --version | head -1
+
+      - name: Package tarball
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          mkdir -p dist
+          EPOCH="$(git -C llvm-project log -1 --pretty=%ct)"
+          ARTIFACT="dist/mulle-clang-project-windows-${VERSION}.tgz"
+          tar -C "${RUNNER_TEMP}/root" \
+              --owner=0 --group=0 --numeric-owner --sort=name \
+              --mtime="@${EPOCH}" \
+              -czf "${ARTIFACT}" "opt/mulle-clang-project-windows/${VERSION}"
+          ( cd dist && sha256sum "$(basename "${ARTIFACT}")" \
+               > "$(basename "${ARTIFACT}").sha256" )
+          # Listing to a file: grep -q closes the pipe on the first match, and
+          # with pipefail set tar's resulting SIGPIPE would fail the step.
+          tar tzf "${ARTIFACT}" > "${RUNNER_TEMP}/tarball.list"
+          grep -qx "opt/mulle-clang-project-windows/${VERSION}/bin/x86_64-w64-mingw32-clang" \
+             "${RUNNER_TEMP}/tarball.list" \
+             || { echo "archive does not contain the driver" >&2; exit 1; }
+
+      - name: Package deb
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          ROOT="${RUNNER_TEMP}/root/opt/mulle-clang-project-windows" \
+             OUTDIR=dist ./package-deb "${VERSION}"
+          if [ "$(ls dist/*.deb | wc -l)" -ne 1 ]; then
+             echo "expected exactly one .deb in dist" >&2
+             exit 1
+          fi
+          DEB="$(ls dist/*.deb)"
+          ( cd dist && sha256sum "$(basename "${DEB}")" \
+               > "$(basename "${DEB}").sha256" )
+          ls -l dist
+
+      - name: Upload assets to the compiler release
+        if: ${{ inputs.upload }}
+        env:
+          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          gh release upload "${TAG}" \
+             --repo "${MULLE_CLANG_PROJECT_REPO}" \
+             --clobber \
+             "dist/mulle-clang-project-windows-${VERSION}.tgz" \
+             "dist/mulle-clang-project-windows-${VERSION}.tgz.sha256" \
+             dist/*.deb dist/*.deb.sha256
+
+          for f in dist/*.tgz dist/*.deb; do
+             name="$(basename "$f")"
+             local_size="$(stat -c %s "$f")"
+             remote_size="$(gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" \
+                --json assets -q ".assets[] | select(.name == \"${name}\") | .size")"
+             if [ -z "${remote_size}" ]; then
+                echo "${name} is not attached to the release" >&2
+                exit 1
+             fi
+             if [ "${local_size}" != "${remote_size}" ]; then
+                echo "${name} size mismatch: local ${local_size}, remote ${remote_size}" >&2
+                exit 1
+             fi
+             names="$(gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" \
+                --json assets -q '.assets[].name')"
+             if ! grep -qxF "${name}.sha256" <<< "${names}"; then
+                echo "${name}.sha256 is not attached to the release" >&2
+                exit 1
+             fi
+             echo "OK: ${name} (${remote_size} bytes)"
+          done
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: toolchain-${{ steps.version.outputs.VERSION || 'unknown' }}
+          path: dist/*
+          retention-days: 7
+          if-no-files-found: warn
