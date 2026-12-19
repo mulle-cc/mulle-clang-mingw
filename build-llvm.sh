@@ -17,7 +17,7 @@
 set -e
 
 : ${LLVM_REPOSITORY:=https://github.com/mulle-cc/mulle-clang-project.git}
-: ${LLVM_VERSION:=23.1.7.0}
+: ${LLVM_VERSION:=23.1.7.1}
 : ${LLVM_BUILD_TYPE:=Release}
 
 ASSERTS=OFF
