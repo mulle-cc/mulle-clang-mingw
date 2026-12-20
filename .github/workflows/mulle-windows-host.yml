@@ -65,11 +65,16 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           # As in stage 1: install only what the image is missing. wine is the
-          # one dependency stage 1 does not need.
+          # one dependency stage 1 does not need. Inno Setup is a 32-bit
+          # executable that creates a window even when silent, so also install
+          # the i386 Wine loader and xvfb.
+          if ! dpkg -s wine32:i386 > /dev/null 2>&1; then
+             sudo dpkg --add-architecture i386
+          fi
           need=""
           for p in clang lld ninja-build cmake \
                    zlib1g-dev libzstd-dev libxml2-dev file curl xz-utils \
-                   wine wine64; do
+                   wine wine64 wine32:i386 xvfb; do
              dpkg -s "${p}" > /dev/null 2>&1 || need="${need} ${p}"
           done
           if [ -n "${need}" ]; then
@@ -92,6 +97,16 @@ jobs:
           cmake --version | head -1
           ninja --version
           gh --version | head -1
+
+      - name: Start Xvfb for Wine
+        run: |
+          Xvfb :99 -screen 0 1024x768x24 -nolisten tcp > "${RUNNER_TEMP}/xvfb.log" 2>&1 &
+          for i in $(seq 1 50); do
+             [ -S /tmp/.X11-unix/X99 ] && break
+             sleep 0.1
+          done
+          [ -S /tmp/.X11-unix/X99 ]
+          echo "DISPLAY=:99" >> "${GITHUB_ENV}"
 
       - name: Install the stage-1 deb
         id: stage1
@@ -155,7 +170,7 @@ jobs:
              exit 1
              ;;
           esac
-          OUTPUT="$(wine hello.exe)"
+          OUTPUT="$(wine hello.exe | tr -d '\r')"
           [ "${OUTPUT}" = "hello from windows host" ] \
              || { echo "unexpected output: ${OUTPUT}" >&2; exit 1; }
           echo "=== ${OUTPUT}"
