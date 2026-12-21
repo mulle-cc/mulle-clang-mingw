@@ -118,7 +118,7 @@ jobs:
           # The stage-1 assets are public; download them without requiring a PAT.
           for asset in \
              "mulle-clang-project-windows-${TAG}-jammy-amd64.deb" \
-             "mulle-clang-project-windows-${TAG}-jammy-amd64.deb.sha256" \
+             "mulle-clang-project-windows-${TAG}-jammy-amd64.deb.sha256"
           do
              curl -fsSL -o "${RUNNER_TEMP}/stage1/${asset}" \
                 "https://github.com/${MULLE_CLANG_PROJECT_REPO}/releases/download/${TAG}/${asset}"
