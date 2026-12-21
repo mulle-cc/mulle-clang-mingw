@@ -74,9 +74,10 @@ jobs:
 
       - name: Fail early if the release is missing
         env:
-          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
           TAG: ${{ inputs.tag }}
-        run: gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" > /dev/null
+        run: |
+          # The compiler release is public; read it without requiring a PAT.
+          curl -fsSL "https://api.github.com/repos/${MULLE_CLANG_PROJECT_REPO}/releases/tags/${TAG}" > /dev/null
 
       - name: Install prerequisites
         env:

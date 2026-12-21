@@ -56,9 +56,10 @@ jobs:
 
       - name: Fail early if the release is missing
         env:
-          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
           TAG: ${{ inputs.tag }}
-        run: gh release view "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" > /dev/null
+        run: |
+          # The compiler release is public; read it without requiring a PAT.
+          curl -fsSL "https://api.github.com/repos/${MULLE_CLANG_PROJECT_REPO}/releases/tags/${TAG}" > /dev/null
 
       - name: Install prerequisites
         env:
@@ -111,13 +112,17 @@ jobs:
       - name: Install the stage-1 deb
         id: stage1
         env:
-          GH_TOKEN: ${{ secrets.MULLE_CLANG_PROJECT_TOKEN }}
           TAG: ${{ inputs.tag }}
         run: |
           mkdir -p "${RUNNER_TEMP}/stage1"
-          gh release download "${TAG}" --repo "${MULLE_CLANG_PROJECT_REPO}" \
-             --pattern 'mulle-clang-project-windows-*-amd64.deb*' \
-             --dir "${RUNNER_TEMP}/stage1"
+          # The stage-1 assets are public; download them without requiring a PAT.
+          for asset in \
+             "mulle-clang-project-windows-${TAG}-jammy-amd64.deb" \
+             "mulle-clang-project-windows-${TAG}-jammy-amd64.deb.sha256" \
+          do
+             curl -fsSL -o "${RUNNER_TEMP}/stage1/${asset}" \
+                "https://github.com/${MULLE_CLANG_PROJECT_REPO}/releases/download/${TAG}/${asset}"
+          done
           ( cd "${RUNNER_TEMP}/stage1" && sha256sum --ignore-missing -c ./*.sha256 )
 
           shopt -s nullglob
